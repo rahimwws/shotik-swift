@@ -1,0 +1,506 @@
+{
+  "schema": "shotik.recipe/1",
+  "id": "support-swift",
+  "title": "Shotik SDK (Support + Analytics) in a Swift iOS app",
+  "package": "https://github.com/rahimwws/shotik-swift",
+  "products": [
+    "ShotikCore",
+    "ShotikSupport",
+    "ShotikSupportUI",
+    "ShotikAnalytics"
+  ],
+  "rules": [
+    "Follow the repo's own conventions (AGENTS.md, CLAUDE.md, SwiftLint, file layout, naming) when placing code.",
+    "Edit only the files a step names or detects. Never change signing, bundle ids, deployment targets or other build settings beyond what a step says.",
+    "Replace {{VARS}} before writing. Keep edits minimal and idempotent: skip a step whose `done` check already passes.",
+    "The SDK has zero dependencies; never add other packages for it. Never add NSAllowsArbitraryLoads.",
+    "Generated projects (XcodeGen project.yml, Tuist Project.swift) are edited at the source, never in the generated .xcodeproj.",
+    "In Shotik, run add-swift-package and plist-* edits through the ios_project tool (it edits project.pbxproj and plists the way Xcode does, idempotently). Without that tool, or when it returns an error, make the edit by hand as the step's how describes."
+  ],
+  "variables": {
+    "APP_KEY": {
+      "required": true,
+      "desc": "Public SDK key from Shotik (Support → SDK), spk_…; safe to ship in the app"
+    },
+    "SERVER_URL": {
+      "required": true,
+      "desc": "Shotik server URL the device can reach (simulator: http://127.0.0.1:4590; device: the Mac's LAN address or your deployment)"
+    },
+    "PRODUCTS": {
+      "required": false,
+      "default": "ShotikSupportUI,ShotikAnalytics",
+      "desc": "Libraries to link: ShotikAnalytics alone for analytics only, ShotikSupport without UI for a custom chat screen"
+    }
+  },
+  "detect": [
+    {
+      "id": "legacy",
+      "how": "a local package reference to Vendor/ShotikSDK (project.pbxproj relativePath, project.yml path, Project.swift .local, Package.swift .package(path:)) → true",
+      "result": "true | false"
+    },
+    {
+      "id": "project",
+      "how": "project.yml → xcodegen; Project.swift with `import ProjectDescription` → tuist; else a *.xcodeproj next to the sources (the one with the app target) → xcodeproj; only a Package.swift with an executable/app target → swiftpm"
+    },
+    {
+      "id": "appTarget",
+      "how": "The iOS application target (productType com.apple.product-type.application) that ships to users; ignore extensions, widgets and test targets"
+    },
+    {
+      "id": "scheme",
+      "how": "The shared scheme that builds appTarget (xcshareddata/xcschemes/*.xcscheme), else the target name"
+    },
+    {
+      "id": "entry",
+      "how": "The type marked @main: `struct X: App` → swiftui; `class X: UIResponder, UIApplicationDelegate` → uikit",
+      "result": "swiftui | uikit"
+    },
+    {
+      "id": "entryFile",
+      "how": "File declaring the @main type"
+    },
+    {
+      "id": "sceneDelegate",
+      "when": "entry == uikit",
+      "how": "Class conforming to UIWindowSceneDelegate (scene(_:willConnectTo:options:)), else the app delegate's window setup",
+      "optional": true
+    },
+    {
+      "id": "rootView",
+      "when": "entry == swiftui",
+      "how": "The view expression inside the first WindowGroup of entryFile's body (follow it if it is a router/coordinator view)"
+    },
+    {
+      "id": "appDelegate",
+      "how": "@UIApplicationDelegateAdaptor type in a SwiftUI app, or the UIApplicationDelegate class; none when absent",
+      "optional": true
+    },
+    {
+      "id": "urlScheme",
+      "how": "CFBundleURLSchemes in the app target's Info.plist (or project.yml info.properties / INFOPLIST_KEY build settings); the first scheme that is not a third-party callback (fb…, com.googleusercontent…)",
+      "optional": true
+    },
+    {
+      "id": "openURL",
+      "how": "Existing .onOpenURL { } / scene(_:openURLContexts:) / application(_:open:options:) handlers",
+      "optional": true
+    },
+    {
+      "id": "auth",
+      "how": "Where the app learns the signed-in user (auth state listener, session store, sign-in success handler) and its sign-out path",
+      "optional": true
+    },
+    {
+      "id": "push",
+      "how": "application(_:didRegisterForRemoteNotificationsWithDeviceToken:) or a provider's token callback (Messaging.messaging().token, OneSignal)",
+      "optional": true
+    },
+    {
+      "id": "helpEntry",
+      "how": "Every existing contact row on settings/profile screens (grep mailto:, \"Contact\", \"Write to us\", \"Help\", \"Support\", MFMailComposeViewController), else the list a new row belongs in"
+    },
+    {
+      "id": "storeKit",
+      "how": "Calls to `product.purchase(` (StoreKit 2), SKPaymentQueue (StoreKit 1) or `Purchases.shared.purchase` (RevenueCat)",
+      "result": "storekit2 | storekit1 | revenuecat | none"
+    },
+    {
+      "id": "sensitiveViews",
+      "how": "Views that show balances, card or account numbers, health data, messages or other personal content",
+      "optional": true
+    },
+    {
+      "id": "brand",
+      "how": "The app's accent color (AccentColor asset, theme constants), base corner radius and custom font names; omit what you cannot find",
+      "optional": true
+    },
+    {
+      "id": "i18n",
+      "how": "The app's languages (Localizable.strings / .xcstrings); the widget ships en and ru and follows the device locale",
+      "optional": true
+    },
+    {
+      "id": "build",
+      "how": "xcodebuild -scheme {{detect.scheme}} -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build (add -project/-workspace when several exist; a .xcworkspace from CocoaPods wins)"
+    }
+  ],
+  "steps": [
+    {
+      "id": "dependency",
+      "title": "Add the package",
+      "edits": [
+        {
+          "op": "add-swift-package",
+          "when": "project == xcodeproj",
+          "file": "the .xcodeproj/project.pbxproj of appTarget",
+          "url": "https://github.com/rahimwws/shotik-swift",
+          "from": "0.2.0",
+          "products": "{{PRODUCTS}}",
+          "target": "{{detect.appTarget}}",
+          "how": "XCRemoteSwiftPackageReference (repositoryURL = https://github.com/rahimwws/shotik-swift, requirement { kind = upToNextMajorVersion; minimumVersion = 0.2.0; }) in the project's packageReferences, one XCSwiftPackageProductDependency per product (package = that reference) in the target's packageProductDependencies, and a PBXBuildFile with productRef in its Frameworks build phase. Same as Xcode's File → Add Package Dependencies… with the URL pasted in the search field.",
+          "tool": {
+            "name": "ios_project",
+            "args": {
+              "action": "add_swift_package",
+              "project": "<the .xcodeproj of detect.appTarget>",
+              "url": "https://github.com/rahimwws/shotik-swift",
+              "minimumVersion": "0.2.0",
+              "products": "{{PRODUCTS}} split on commas",
+              "target": "{{detect.appTarget}}",
+              "replaceLocal": "when detect.legacy: [the Vendor/ShotikSDK path relative to the project]"
+            }
+          }
+        },
+        {
+          "op": "yaml-set",
+          "when": "project == xcodegen",
+          "file": "project.yml",
+          "path": [
+            "packages",
+            "Shotik"
+          ],
+          "value": {
+            "url": "https://github.com/rahimwws/shotik-swift",
+            "from": "0.2.0"
+          },
+          "then": "add `- package: Shotik\\n  product: <each of PRODUCTS>` under targets.{{detect.appTarget}}.dependencies and run xcodegen"
+        },
+        {
+          "op": "insert-after",
+          "when": "project == tuist",
+          "file": "Project.swift",
+          "anchor": "packages: [",
+          "code": ".remote(url: \"https://github.com/rahimwws/shotik-swift\", requirement: .upToNextMajor(from: \"0.2.0\")),",
+          "then": "add .package(product: \"<each of PRODUCTS>\") to the app target's dependencies"
+        },
+        {
+          "op": "insert-after",
+          "when": "project == swiftpm",
+          "file": "Package.swift",
+          "anchor": "dependencies: [",
+          "code": ".package(url: \"https://github.com/rahimwws/shotik-swift\", from: \"0.2.0\"),",
+          "then": "add .product(name: \"<each of PRODUCTS>\", package: \"shotik-swift\") to the app target"
+        }
+      ],
+      "done": "grep -rqE 'rahimwws/shotik-swift' --include=project.pbxproj --include=project.yml --include=Project.swift --include=Package.swift .",
+      "note": "SwiftPM resolves the tagged 0.2.0 release from GitHub; commit Package.resolved so CI builds the same SDK.",
+      "migrate": "When detect.legacy is true: remove the local Vendor/ShotikSDK reference (and its product dependencies) first, delete the Vendor/ShotikSDK folder, then add the remote package. Product names and imports stay the same."
+    },
+    {
+      "id": "configure",
+      "title": "Configure at launch",
+      "file": "{{detect.entryFile}}",
+      "edits": [
+        {
+          "op": "add-import",
+          "code": "import ShotikCore"
+        },
+        {
+          "op": "insert-after",
+          "when": "entry == swiftui",
+          "anchor": "the start of the App struct's init() (create `init() {}` if there is none)",
+          "code": "Shotik.configure(appKey: \"{{APP_KEY}}\", serverUrl: \"{{SERVER_URL}}\")"
+        },
+        {
+          "op": "insert-after",
+          "when": "entry == uikit",
+          "anchor": "the first line of application(_:didFinishLaunchingWithOptions:)",
+          "code": "Shotik.configure(appKey: \"{{APP_KEY}}\", serverUrl: \"{{SERVER_URL}}\")"
+        }
+      ],
+      "done": "grep -rq 'Shotik.configure(' --include=*.swift --exclude-dir=Vendor .",
+      "note": "When the app reads config per environment (xcconfig, a Config/Environment enum), put the key and URL there and pass them in. Calls made before configure are held, so order against the app's other setup does not matter."
+    },
+    {
+      "id": "widget",
+      "title": "Present the Support widget",
+      "when": "PRODUCTS contains ShotikSupportUI",
+      "edits": [
+        {
+          "op": "add-import",
+          "when": "entry == swiftui",
+          "file": "{{detect.entryFile}}",
+          "code": "import ShotikSupportUI"
+        },
+        {
+          "op": "append-modifier",
+          "when": "entry == swiftui",
+          "file": "{{detect.entryFile}}",
+          "target": "{{detect.rootView}} inside the first WindowGroup",
+          "code": ".shotikSupportSheet({{widgetOptions}})"
+        },
+        {
+          "op": "add-import",
+          "when": "entry == uikit",
+          "file": "{{detect.sceneDelegate}}",
+          "code": "import ShotikSupportUI"
+        },
+        {
+          "op": "insert-after",
+          "when": "entry == uikit",
+          "file": "{{detect.sceneDelegate}}",
+          "anchor": "window?.makeKeyAndVisible() (or the end of scene(_:willConnectTo:options:))",
+          "code": "ShotikSupportWidget.install({{widgetOptions}})"
+        }
+      ],
+      "done": "grep -rqE 'shotikSupportSheet|ShotikSupportWidget.install' --include=*.swift --exclude-dir=Vendor .",
+      "note": "widgetOptions: SupportWidgetOptions(title: \"<app name>\", theme: SupportTheme(accent: \"<detect.brand color hex>\", radius: <detect.brand radius>, font: \"<font>\")) with only the values found; omit the argument when nothing was found. Add .shotikSupportLauncher() only if the app has no Help/Contact row. Never pass locale unless the app forces a language in-app."
+    },
+    {
+      "id": "urlScheme",
+      "title": "Deep link <scheme>://support",
+      "when": "PRODUCTS contains ShotikSupportUI",
+      "edits": [
+        {
+          "op": "plist-add",
+          "when": "detect.urlScheme not found",
+          "file": "the app target's Info.plist (or project.yml info.properties)",
+          "path": [
+            "CFBundleURLTypes"
+          ],
+          "value": [
+            {
+              "CFBundleURLName": "<bundle id>",
+              "CFBundleURLSchemes": [
+                "<lowercased app name, letters only>"
+              ]
+            }
+          ],
+          "tool": {
+            "name": "ios_project",
+            "args": {
+              "action": "plist",
+              "file": "the app target's Info.plist (or project.yml info.properties)",
+              "path": [
+                "CFBundleURLTypes"
+              ],
+              "value": "each entry of value",
+              "mode": "append"
+            }
+          }
+        },
+        {
+          "op": "insert-before",
+          "when": "detect.openURL found",
+          "file": "{{detect.openURL}}",
+          "anchor": "the first line inside the app's own URL handler",
+          "code": "if ShotikSupport.handle(url: url) { return }",
+          "also": "pass handleLinks: false to .shotikSupportSheet so the link is handled once; add `import ShotikSupport`"
+        },
+        {
+          "op": "insert-after",
+          "when": "entry == uikit and detect.openURL not found",
+          "file": "{{detect.sceneDelegate}}",
+          "anchor": "class body",
+          "code": "func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {\n    for c in URLContexts { ShotikSupport.handle(url: c.url) }\n}"
+        }
+      ],
+      "done": "grep -rq 'CFBundleURLSchemes' --include=*.plist --include=project.yml --exclude-dir=Vendor --exclude-dir=Sample .",
+      "note": "SwiftUI apps without their own onOpenURL need no code: .shotikSupportSheet() handles <scheme>://support."
+    },
+    {
+      "id": "help",
+      "title": "Help entry opens the chat",
+      "when": "PRODUCTS contains ShotikSupport or ShotikSupportUI",
+      "file": "{{detect.helpEntry}}",
+      "edits": [
+        {
+          "op": "add-import",
+          "code": "import ShotikSupport"
+        },
+        {
+          "op": "set-handler",
+          "target": "Each contact row's action (replace the mailto / MFMailComposeViewController / web form), else a new row labelled Help built with the screen's own row component and the app's localization",
+          "code": "ShotikSupport.open()"
+        }
+      ],
+      "done": "grep -rq 'ShotikSupport.open(' --include=*.swift --exclude-dir=Vendor .",
+      "note": "For an unread badge on the row: @StateObject private var badge = ShotikSupportBadge() and show badge.unread when > 0."
+    },
+    {
+      "id": "identify",
+      "title": "Identify after the app's own sign-in",
+      "when": "detect.auth found",
+      "file": "{{detect.auth}}",
+      "edits": [
+        {
+          "op": "add-import",
+          "code": "import ShotikCore"
+        },
+        {
+          "op": "add-import",
+          "when": "PRODUCTS contains ShotikSupport or ShotikSupportUI",
+          "code": "import ShotikSupport"
+        },
+        {
+          "op": "add-import",
+          "when": "PRODUCTS contains ShotikAnalytics",
+          "code": "import ShotikAnalytics"
+        },
+        {
+          "op": "insert-after",
+          "anchor": "the point where a signed-in user (id, email, name) is known",
+          "code": "ShotikSupport.identify(userId: user.id, name: user.name, email: user.email)\nShotikAnalytics.identify(user.id)",
+          "note": "keep only the lines for linked products; map the app's own user fields"
+        },
+        {
+          "op": "insert-after",
+          "anchor": "the sign-out path",
+          "code": "Shotik.reset()"
+        }
+      ],
+      "done": "grep -rqE 'ShotikSupport.identify\\(|ShotikAnalytics.identify\\(' --include=*.swift --exclude-dir=Vendor .",
+      "note": "Safe before configure: calls are held. Anonymous users are identified automatically and keep their chats after sign-in. Never send passwords or tokens as attributes or traits."
+    },
+    {
+      "id": "push",
+      "title": "Forward the push token",
+      "when": "detect.push found and PRODUCTS contains ShotikSupport or ShotikSupportUI",
+      "file": "{{detect.push}}",
+      "edits": [
+        {
+          "op": "add-import",
+          "code": "import ShotikSupport"
+        },
+        {
+          "op": "insert-after",
+          "anchor": "the start of didRegisterForRemoteNotificationsWithDeviceToken (or the line that obtains the provider's token)",
+          "code": "ShotikSupport.setPushToken(deviceToken: deviceToken)",
+          "otherwise": "ShotikSupport.setPushToken(token, platform: \"ios\") for a provider's string token"
+        }
+      ],
+      "done": "grep -rq 'ShotikSupport.setPushToken(' --include=*.swift --exclude-dir=Vendor ."
+    },
+    {
+      "id": "purchases",
+      "title": "Record purchase start and cancel",
+      "when": "PRODUCTS contains ShotikAnalytics and detect.storeKit != none",
+      "edits": [
+        {
+          "op": "wrap-call",
+          "when": "storeKit == storekit2",
+          "target": "each `try await product.purchase(...)`",
+          "code": "try await ShotikAnalytics.purchase(product: product) { try await product.purchase(...) }",
+          "also": "add `import ShotikAnalytics`"
+        },
+        {
+          "op": "insert-after",
+          "when": "storeKit == revenuecat",
+          "anchor": "the purchase result handler",
+          "code": "ShotikAnalytics.purchase(product: product.productIdentifier, status: cancelled ? .cancel : .done, price: NSDecimalNumber(decimal: product.price).doubleValue, currency: product.currencyCode)"
+        }
+      ],
+      "note": "StoreKit 2 transactions are recorded automatically; the wrapper adds start and cancel. StoreKit 1 apps: nothing to edit, but tell the founder only done purchases from StoreKit 2's history are seen."
+    },
+    {
+      "id": "masking",
+      "title": "Mask sensitive views",
+      "when": "PRODUCTS contains ShotikAnalytics and detect.sensitiveViews found",
+      "edits": [
+        {
+          "op": "append-modifier",
+          "target": "each SwiftUI view in detect.sensitiveViews",
+          "code": ".shotikMask()"
+        },
+        {
+          "op": "insert-after",
+          "target": "each UIKit view in detect.sensitiveViews, after it is created",
+          "code": "<view>.shotikMasked = true"
+        }
+      ],
+      "note": "Text fields and secure fields are always treated as inputs (no value, no label); do not mask them separately."
+    },
+    {
+      "id": "tags",
+      "title": "Tag SwiftUI tap targets",
+      "when": "PRODUCTS contains ShotikAnalytics and entry == swiftui",
+      "edits": [
+        {
+          "op": "append-modifier",
+          "target": "Each CTA the founder's funnels depend on: paywall plan buttons and the purchase/trial button, onboarding continue/next/get-started, the sign-in button, the Help row (detect.helpEntry), and other primary buttons on those screens",
+          "code": ".shotikTag(\"<kebab-case id>\", label: \"<the button's English title>\")",
+          "note": "Ids are stable kebab-case names of the action (start-trial, continue, help), never the localized title; reuse an existing accessibilityIdentifier value when the view has one. Skip views that show personal data."
+        }
+      ],
+      "done": "grep -rq '\\.shotikTag(' --include=*.swift --exclude-dir=Vendor .",
+      "note": "SwiftUI vends no accessibility elements without an assistive technology, so untagged SwiftUI taps arrive as el \"View\" with no id. UIKit apps need no tags: accessibilityIdentifier is read directly."
+    },
+    {
+      "id": "screens",
+      "title": "Name the key screens",
+      "when": "PRODUCTS contains ShotikAnalytics and entry == swiftui",
+      "edits": [
+        {
+          "op": "append-modifier",
+          "target": "the top-level view of each onboarding, paywall, home and settings screen that has no .navigationTitle",
+          "code": ".shotikScreen(\"<ScreenName>\")"
+        }
+      ],
+      "optional": true,
+      "note": "Without it SwiftUI screens are named by navigation title or hosting controller class. Use stable English names (they group analytics)."
+    },
+    {
+      "id": "localHttp",
+      "title": "Allow the local server in development",
+      "when": "SERVER_URL starts with http:// and is not 127.0.0.1/localhost",
+      "edits": [
+        {
+          "op": "plist-set",
+          "file": "the app target's Info.plist",
+          "path": [
+            "NSAppTransportSecurity",
+            "NSAllowsLocalNetworking"
+          ],
+          "value": true,
+          "tool": {
+            "name": "ios_project",
+            "args": {
+              "action": "plist",
+              "file": "the app target's Info.plist",
+              "path": [
+                "NSAppTransportSecurity",
+                "NSAllowsLocalNetworking"
+              ],
+              "value": true,
+              "mode": "set"
+            }
+          }
+        }
+      ],
+      "note": "Only for LAN or .local addresses; production uses HTTPS. Never add NSAllowsArbitraryLoads."
+    }
+  ],
+  "verify": [
+    {
+      "id": "wired",
+      "run": "grep -rlE 'Shotik.configure\\(|shotikSupportSheet|ShotikSupportWidget.install|ShotikSupport\\.(open|identify|setPushToken)' --include=*.swift --exclude-dir=Vendor .",
+      "expect": "lists the entry file and the help entry"
+    },
+    {
+      "id": "build",
+      "run": "{{detect.build}}",
+      "expect": "** BUILD SUCCEEDED **, no new warnings in the files this recipe touched"
+    },
+    {
+      "id": "privacy",
+      "run": "find ~/Library/Developer/Xcode/DerivedData -path '*{{detect.appTarget}}.app/*ShotikCore*/PrivacyInfo.xcprivacy' -newer Vendor/ShotikSDK/Package.swift | head -1",
+      "expect": "one path: the SDK's privacy manifest ships inside the app"
+    },
+    {
+      "id": "server",
+      "run": "curl -sf {{SERVER_URL}}/health",
+      "expect": "\"ok\":true"
+    },
+    {
+      "id": "key",
+      "run": "curl -s -o /dev/null -w '%{http_code}' -X POST -H 'x-shotik-key: {{APP_KEY}}' -H 'content-type: application/json' -d '{}' {{SERVER_URL}}/support/v1/identify",
+      "expect": "400 (key known, empty body refused); 401 means a wrong key"
+    },
+    {
+      "id": "device",
+      "run": "xcrun simctl openurl booted '{{detect.urlScheme}}://support'",
+      "expect": "The Support sheet opens; a sent message shows in Shotik → Support, and screens and taps show in Shotik → Analytics within 10 s",
+      "manual": true
+    }
+  ]
+}

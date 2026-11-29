@@ -1,0 +1,189 @@
+{
+  "schema": "shotik.guide/1",
+  "sdk": "Shotik (Swift Package)",
+  "variables": [
+    "APP_KEY",
+    "SERVER_URL"
+  ],
+  "steps": [
+    {
+      "id": "install",
+      "title": "Add the SDK",
+      "body": "A Swift package from GitHub, zero dependencies.",
+      "title_ru": "Добавьте SDK",
+      "body_ru": "Swift-пакет с GitHub, без зависимостей.",
+      "code": {
+        "lang": "sh",
+        "file": "Xcode",
+        "snippet": "# File → Add Package Dependencies… → paste https://github.com/rahimwws/shotik-swift\n# Dependency Rule: Up to Next Major Version, 0.2.0\n# link ShotikSupportUI and ShotikAnalytics to the app target"
+      },
+      "check": {
+        "kind": "file-contains",
+        "value": "rahimwws/shotik-swift"
+      }
+    },
+    {
+      "id": "configure",
+      "title": "Configure at launch",
+      "body": "One line in your App's init. Starts every linked module.",
+      "title_ru": "Настройка при запуске",
+      "body_ru": "Одна строка в init вашего App. Запускает все подключённые модули.",
+      "code": {
+        "lang": "swift",
+        "file": "MyApp.swift",
+        "snippet": "import ShotikCore\n\ninit() {\n    Shotik.configure(appKey: \"{{APP_KEY}}\", serverUrl: \"{{SERVER_URL}}\")\n}"
+      },
+      "check": {
+        "kind": "file-contains",
+        "value": "Shotik.configure("
+      }
+    },
+    {
+      "id": "widget",
+      "title": "Show the chat sheet",
+      "body": "On the root view. UIKit: ShotikSupportWidget.install().",
+      "title_ru": "Подключите шторку чата",
+      "body_ru": "На корневой view. В UIKit: ShotikSupportWidget.install().",
+      "code": {
+        "lang": "swift",
+        "file": "MyApp.swift",
+        "snippet": "import ShotikSupportUI\n\nWindowGroup {\n    RootView().shotikSupportSheet()\n}"
+      },
+      "check": {
+        "kind": "file-contains",
+        "value": "shotikSupportSheet"
+      }
+    },
+    {
+      "id": "brand",
+      "title": "Match your brand",
+      "body": "Accent, radius and font. Light, dark and Russian come built in.",
+      "title_ru": "Под ваш бренд",
+      "body_ru": "Акцент, скругление и шрифт. Светлая, тёмная тема и русский уже внутри.",
+      "code": {
+        "lang": "swift",
+        "file": "MyApp.swift",
+        "snippet": "RootView().shotikSupportSheet(SupportWidgetOptions(\n    quickReplies: [\"Billing\", \"Report a bug\"],\n    theme: SupportTheme(accent: \"#FF5A1F\", radius: 18)\n))"
+      },
+      "check": {
+        "kind": "file-contains",
+        "value": "SupportTheme("
+      },
+      "optional": true
+    },
+    {
+      "id": "help",
+      "title": "Open from Help",
+      "body": "Point your Help or Contact row at the chat.",
+      "title_ru": "Откройте из «Помощи»",
+      "body_ru": "Направьте строку «Помощь» или «Связаться» в чат.",
+      "code": {
+        "lang": "swift",
+        "file": "settings screen",
+        "snippet": "import ShotikSupport\n\nButton(\"Help\") { ShotikSupport.open() }"
+      },
+      "check": {
+        "kind": "file-contains",
+        "value": "ShotikSupport.open("
+      }
+    },
+    {
+      "id": "route",
+      "title": "Deep link",
+      "body": "Add a URL scheme. myapp://support opens the chat (push taps too).",
+      "title_ru": "Диплинк",
+      "body_ru": "Добавьте URL-схему. myapp://support открывает чат, и по пушу тоже.",
+      "code": {
+        "lang": "xml",
+        "file": "Info.plist",
+        "snippet": "<key>CFBundleURLTypes</key>\n<array><dict>\n  <key>CFBundleURLSchemes</key>\n  <array><string>myapp</string></array>\n</dict></array>"
+      },
+      "check": {
+        "kind": "file-contains",
+        "value": "CFBundleURLSchemes"
+      }
+    },
+    {
+      "id": "identify",
+      "title": "Identify after sign-in",
+      "body": "Anonymous chats move to the user.",
+      "title_ru": "Вход пользователя",
+      "body_ru": "Анонимные чаты переходят к пользователю.",
+      "code": {
+        "lang": "swift",
+        "file": "auth listener",
+        "snippet": "ShotikSupport.identify(userId: user.id, name: user.name, email: user.email)\nShotikAnalytics.identify(user.id)\n// on sign-out\nShotik.reset()"
+      },
+      "check": {
+        "kind": "file-contains",
+        "value": "ShotikSupport.identify("
+      }
+    },
+    {
+      "id": "push",
+      "title": "Forward the push token",
+      "body": "Replies reach users who closed the app.",
+      "title_ru": "Передайте токен пуша",
+      "body_ru": "Ответы дойдут и до тех, кто закрыл приложение.",
+      "code": {
+        "lang": "swift",
+        "file": "AppDelegate.swift",
+        "snippet": "func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {\n    ShotikSupport.setPushToken(deviceToken: deviceToken)\n}"
+      },
+      "check": {
+        "kind": "push-token",
+        "value": "any user of this app"
+      }
+    },
+    {
+      "id": "analytics",
+      "title": "Tag buttons, name screens",
+      "body": "Taps and screens are automatic. In SwiftUI, tag key buttons to get their ids.",
+      "title_ru": "Теги кнопок и имена экранов",
+      "body_ru": "Нажатия и экраны собираются сами. В SwiftUI поставьте теги на ключевые кнопки, чтобы видеть их id.",
+      "code": {
+        "lang": "swift",
+        "file": "screens",
+        "snippet": "Button(\"Start trial\") { buy() }\n    .shotikTag(\"start-trial\", label: \"Start trial\")\nPaywallView().shotikScreen(\"Paywall\")\nBalanceView().shotikMask()"
+      },
+      "check": {
+        "kind": "file-contains",
+        "value": "shotikTag("
+      },
+      "optional": true
+    },
+    {
+      "id": "purchases",
+      "title": "Purchase start and cancel",
+      "body": "StoreKit 2 purchases are recorded already. The wrapper adds start and cancel.",
+      "title_ru": "Начало и отмена покупки",
+      "body_ru": "Покупки StoreKit 2 уже записываются. Обёртка добавит начало и отмену.",
+      "code": {
+        "lang": "swift",
+        "file": "paywall",
+        "snippet": "let result = try await ShotikAnalytics.purchase(product: product) {\n    try await product.purchase()\n}"
+      },
+      "check": {
+        "kind": "file-contains",
+        "value": "ShotikAnalytics.purchase("
+      },
+      "optional": true
+    },
+    {
+      "id": "test",
+      "title": "Send a test message",
+      "body": "Open Help in the app and say hi.",
+      "title_ru": "Отправьте тестовое сообщение",
+      "body_ru": "Откройте «Помощь» в приложении и поздоровайтесь.",
+      "code": {
+        "lang": "sh",
+        "file": "terminal",
+        "snippet": "xcrun simctl openurl booted \"myapp://support\""
+      },
+      "check": {
+        "kind": "first-message",
+        "value": "a conversation from this app"
+      }
+    }
+  ]
+}

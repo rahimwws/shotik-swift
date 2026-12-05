@@ -225,6 +225,8 @@ public final class SupportClient: @unchecked Sendable {
         loaded = true
         anonId = identity.anonymousId(storage)
         session = Session(json: storage.get(StorageKey.session).flatMap(JSON.parse))
+        // signed in until reset(): the launch's identify() before the app's own keeps the user
+        if let ext = session?.externalId, user.userId == nil { user.userId = ext }
         outbox = (storage.get(StorageKey.supportQueue).flatMap(JSON.parse)?.array ?? []).compactMap(QueueItem.init(json:))
         readAt = [:]
         for (k, v) in storage.get(StorageKey.read).flatMap(JSON.parse)?.object ?? JSONObject() { readAt[k] = v.int ?? 0 }

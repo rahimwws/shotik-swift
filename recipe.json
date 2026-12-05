@@ -498,7 +498,7 @@
     },
     {
       "id": "privacy",
-      "run": "find ~/Library/Developer/Xcode/DerivedData -path '*{{detect.appTarget}}.app/*ShotikCore*/PrivacyInfo.xcprivacy' -newer Vendor/ShotikSDK/Package.swift | head -1",
+      "run": "find ~/Library/Developer/Xcode/DerivedData -path '*{{detect.appTarget}}.app/*ShotikCore*/PrivacyInfo.xcprivacy' -mmin -60 | head -1",
       "expect": "one path: the SDK's privacy manifest ships inside the app"
     },
     {

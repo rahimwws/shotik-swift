@@ -205,6 +205,10 @@ public enum ShotikAnalytics {
 
     public static func flush() { AnalyticsHub.shared.run { $0.flush() } }
 
+    // One test event (shotik_test) sent now: Shotik shows "Test event received" and never counts it. Use it to check the key
+    // and the server URL after the install.
+    public static func sendTestEvent() { AnalyticsHub.shared.run { $0.sendTestEvent() } }
+
     #if canImport(UIKit) && !os(watchOS)
     // Main-thread time of the synchronous tap handler per tap (ms, first 2000 taps), for the perf budget.
     @_spi(Diagnostics) @MainActor public static var tapHandlerMs: [Double] { Capture.shared.tapCost }

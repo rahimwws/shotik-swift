@@ -369,6 +369,16 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
         }
     }
 
+    // A connection check: one test event (shotik_test), sent now through the same queue, key and route as everything else,
+    // flagged kind 'test', so Shotik shows "Test event received" and never counts it as a session, a user or a metric.
+    public func sendTestEvent(_ done: (() -> Void)? = nil) {
+        if consent == .denied { done?(); return }
+        seq += 1
+        queue.append(WireEvent(seq: seq, ts: scheduler.now(), type: .custom, sessionId: sessionId.isEmpty ? "test_" + anon : sessionId, name: "shotik_test", test: true))
+        save()
+        flush(done)
+    }
+
     public func track(_ name: String, _ props: JSONObject? = nil) {
         touch()
         push(.custom, redact(name), props: props.map(clean))

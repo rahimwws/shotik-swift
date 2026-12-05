@@ -174,6 +174,23 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertEqual(make().consent, .denied, "the persisted choice wins over the default")
     }
 
+    func testSendTestEventIsOneFlaggedShotikTestSentNowAndNothingUnderDenied() {
+        net.handler = { _ in ok(["accepted": 1, "duplicate": 0, "test": 1]) }
+        let a = make()
+        a.sendTestEvent()
+        net.drain()
+        let rows = net.requests.filter { $0.url.path == "/analytics/v1/events" }.compactMap { $0.json?["e"]?.array }.flatMap { $0 }
+        XCTAssertEqual(rows.compactMap(\.array).filter { $0.count > 7 }.map { $0[7].int }, [1])
+        let test = batches().flatMap(\.events).filter(\.test)
+        XCTAssertEqual(test.map(\.name), ["shotik_test"])
+        XCTAssertFalse(test[0].sessionId.isEmpty)
+        let before = net.requests.count
+        a.setConsent(.denied)
+        a.sendTestEvent()
+        net.drain()
+        XCTAssertEqual(net.requests.count, before)
+    }
+
     func testBatchShapeHeadersAndDevice() {
         net.handler = { _ in ok(["accepted": 1, "duplicate": 0]) }
         let a = make()

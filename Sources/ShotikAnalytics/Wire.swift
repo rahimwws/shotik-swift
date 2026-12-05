@@ -89,8 +89,10 @@ public struct WireEvent: Sendable, Equatable {
     public var screen: String?
     public var name: String?
     public var props: JSONObject?
+    // A connection check (kind 'test', a trailing 1 in the packed row): the server shows it and never counts it.
+    public var test: Bool
 
-    public init(seq: Int, ts: Int, type: EventType, sessionId: String, screen: String? = nil, name: String? = nil, props: JSONObject? = nil) {
+    public init(seq: Int, ts: Int, type: EventType, sessionId: String, screen: String? = nil, name: String? = nil, props: JSONObject? = nil, test: Bool = false) {
         self.seq = seq
         self.ts = ts
         self.type = type
@@ -98,6 +100,7 @@ public struct WireEvent: Sendable, Equatable {
         self.screen = screen
         self.name = name
         self.props = props
+        self.test = test
     }
 
     // Unpacked form, as persisted under shotik.analytics.queue.
@@ -106,13 +109,14 @@ public struct WireEvent: Sendable, Equatable {
         if let screen { o["screen"] = .string(screen) }
         if let name { o["name"] = .string(name) }
         if let props { o["props"] = .object(props) }
+        if test { o["kind"] = .string("test") }
         return .object(o)
     }
 
     public init?(json: JSON) {
         guard let seq = json["seq"]?.int, let ts = json["ts"]?.int else { return nil }
         self.init(seq: seq, ts: ts, type: EventType(rawValue: json["type"]?.string ?? "") ?? .custom, sessionId: json["sessionId"]?.string ?? "",
-                  screen: json["screen"]?.string, name: json["name"]?.string, props: json["props"]?.object)
+                  screen: json["screen"]?.string, name: json["name"]?.string, props: json["props"]?.object, test: json["kind"]?.string == "test")
     }
 }
 
@@ -134,7 +138,7 @@ public struct Batch: Sendable, Equatable {
 
 let PACKED_PROPS: Set<String> = ["el", "label", "from"]
 
-// [dt, type, seq, session, screen, name, props]; string slots are dictionary indexes, -1 = absent. Like wire.ts, an
+// [dt, type, seq, session, screen, name, props, 1 on a test event]; string slots are dictionary indexes, -1 = absent. Like wire.ts, an
 // event's prop strings enter the dictionary before its session, screen and name.
 public func pack(_ b: Batch) -> JSON {
     var d: [JSON] = []
@@ -164,7 +168,8 @@ public func pack(_ b: Batch) -> JSON {
         let session = s(ev.sessionId)
         let screen = s(ev.screen)
         let name = s(ev.name)
-        e.append([.int(dt), .int(ev.type.code), .int(ev.seq), .int(session), .int(screen), .int(name), p])
+        e.append(ev.test ? [.int(dt), .int(ev.type.code), .int(ev.seq), .int(session), .int(screen), .int(name), p, .int(1)]
+                         : [.int(dt), .int(ev.type.code), .int(ev.seq), .int(session), .int(screen), .int(name), p])
     }
     var out: JSONObject = ["v": .int(WIRE_VERSION), "a": .string(b.anonymousId), "u": b.userId.map(JSON.string) ?? .null]
     if let f = b.firstSeen { out["f"] = .int(f) }
@@ -194,7 +199,7 @@ public func unpack(_ p: JSON) -> Batch? {
             props = pr
         }
         events.append(WireEvent(seq: r[2].int ?? 0, ts: ts, type: EventType(code: r[1].int ?? -1) ?? .custom, sessionId: str(r[3].int) ?? "",
-                                screen: str(r[4].int), name: str(r[5].int), props: props))
+                                screen: str(r[4].int), name: str(r[5].int), props: props, test: r.count > 7 && r[7].int == 1))
     }
     return Batch(anonymousId: a, userId: p["u"]?.string, firstSeen: p["f"]?.int, device: p["c"].map(DeviceContext.init(json:)), events: events)
 }

@@ -26,7 +26,7 @@
 **Swift-пакет.** В вашем `Package.swift`:
 
 ```swift
-dependencies: [.package(url: "https://github.com/rahimwws/shotik-swift", from: "0.3.0")],
+dependencies: [.package(url: "https://github.com/rahimwws/shotik-swift", from: "0.3.1")],
 targets: [.target(name: "App", dependencies: [
     .product(name: "ShotikSupportUI", package: "shotik-swift"),
     .product(name: "ShotikAnalytics", package: "shotik-swift"),

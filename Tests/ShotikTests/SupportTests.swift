@@ -334,6 +334,21 @@ final class SupportTests: XCTestCase {
         XCTAssertEqual(c.url(msg.images[0].path!), "http://127.0.0.1:4590/support/v1/attachments/sa_1?s=sig")
     }
 
+    func testSignedInUserStaysSignedInAcrossARestartUntilReset() {
+        let c = make()
+        c.identify(UserInfo(userId: "u-7"))
+        settle()
+        c.stop()
+        let d = make()
+        d.identify()
+        settle()
+        XCTAssertEqual(server.identifies.map { $0["userId"]?.string }, ["u-7", "u-7"], "the launch identify keeps the signed-in user")
+        d.reset()
+        d.identify()
+        settle()
+        XCTAssertNil(server.identifies.last?["userId"]?.string, "reset() signs out")
+    }
+
     func testQueueSurvivesRestart() {
         let c = make()
         live(c)

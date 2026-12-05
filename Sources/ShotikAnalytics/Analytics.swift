@@ -69,7 +69,26 @@ public func netTarget(_ url: String) -> (host: String, path: String) {
 }
 
 public enum PurchaseStatus: String, Sendable {
-    case start, done, cancel, fail
+    case start, done, cancel, fail, shown, pending
+    case notShown = "not_shown"
+    // the trial's auto-renew was turned off before it converted (PROTOCOL.md 4.1)
+    case trialCancel = "trial_cancel"
+}
+
+// What happened at the store's purchase sheet for one buy tap; each outcome maps onto a purchase status.
+public enum SheetOutcome: Sendable {
+    case shown, confirmed, cancelled, failed, pending, notShown
+
+    var status: PurchaseStatus {
+        switch self {
+        case .shown: return .shown
+        case .confirmed: return .done
+        case .cancelled: return .cancel
+        case .failed: return .fail
+        case .pending: return .pending
+        case .notShown: return .notShown
+        }
+    }
 }
 
 public enum GestureKind: String, Sendable {
@@ -205,6 +224,8 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
     private var states = false
     private var stateH: String?
     private var marks = JSONObject()
+    // The paywall last shown: purchases carry it as pw for 30 minutes.
+    private var paywallShown: (id: String, at: Int, manual: Bool)?
     private var warned = Set<String>()
     private var lastOff: [String: Int] = [:]
     private var lastTap: (ts: Int, screen: String?) = (Int.min / 2, nil)
@@ -370,6 +391,26 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
         screen = name
         screenAt = scheduler.now()
         push(.screen, name, props: from.map { ["from": .string($0)] })
+        // auto-capture: a screen named like a paywall is a paywall view, unless the app reports its paywalls itself
+        if name.range(of: "paywall", options: .caseInsensitive) != nil && !(paywallShown?.manual ?? false) { paywallView(name, exp: nil, arm: nil, manual: false) }
+    }
+
+    // A paywall shown (paywall_view): id is the paywall (a placement, an offering id or the screen), exp and arm the A/B test it
+    // belongs to (a RevenueCat Experiments test: exp the experiment, arm the offering the user got).
+    public func paywall(_ id: String, exp: String? = nil, arm: String? = nil) {
+        paywallView(id, exp: exp, arm: arm, manual: true)
+    }
+
+    private func paywallView(_ id: String, exp: String?, arm: String?, manual: Bool) {
+        let paywall = String(id.prefix(64))
+        guard !paywall.isEmpty else { return }
+        touch()
+        paywallShown = (paywall, scheduler.now(), manual || (paywallShown?.manual ?? false))
+        var p: JSONObject = ["paywall": .string(paywall)]
+        if let exp { p["exp"] = .string(String(exp.prefix(64))) }
+        if let arm { p["arm"] = .string(String(arm.prefix(64))) }
+        if !manual { p["auto"] = 1 }
+        push(.custom, "paywall_view", props: p)
     }
 
     private func leave() {
@@ -654,7 +695,7 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
     // has an intro offer). renew: a renewal or re-subscribe (revenue, never a new purchase); conv: the first paid period
     // after a trial this install saw; at: the store's purchase time (ms), which servers dedupe done events on.
     public func purchase(product: String, status: PurchaseStatus, price: Double? = nil, currency: String? = nil, store: String? = "app_store", trial: Bool = false,
-                         renew: Bool = false, conv: Bool = false, at: Int? = nil)
+                         renew: Bool = false, conv: Bool = false, at: Int? = nil, priceString: String? = nil, code: String? = nil, storefront: String? = nil, pw: String? = nil)
     {
         touch()
         var p: JSONObject = ["product": .string(product), "status": .string(status.rawValue)]
@@ -665,6 +706,11 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
         if renew { p["renew"] = 1 }
         if conv { p["conv"] = 1 }
         if let at { p["at"] = .int(at) }
+        if let priceString { p["ps"] = .string(String(priceString.prefix(32))) }
+        if let code { p["code"] = .string(String(code.prefix(40))) }
+        if let storefront { p["sf"] = .string(String(storefront.prefix(3))) }
+        let shown = paywallShown.flatMap { status != .trialCancel && !renew && scheduler.now() - $0.at < 30 * 60_000 ? $0.id : nil }
+        if let pw = pw ?? shown { p["pw"] = .string(String(pw.prefix(64))) }
         push(.purchase, product, props: p)
     }
 
@@ -687,6 +733,15 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
             dirty = true
         }
         if dirty { storage.set(StorageKey.purchases, JSON.object(marks).serialized()) }
+    }
+
+    // A trial this install saw (its watermark at the trial's purchase) whose auto-renew is now off: trial_cancel, once per trial.
+    public func trialRenewal(product: String, at: Int, willRenew: Bool, store: String = "app_store") {
+        guard !willRenew, var m = marks[product]?.object, m["t"]?.int == at, m["tr"]?.int == 1, m["tc"] == nil else { return }
+        purchase(product: product, status: .trialCancel, store: store, at: at)
+        m["tc"] = 1
+        marks[product] = .object(m)
+        storage.set(StorageKey.purchases, JSON.object(marks).serialized())
     }
 
     // Wireframes are recorded once per screen per sampled session.

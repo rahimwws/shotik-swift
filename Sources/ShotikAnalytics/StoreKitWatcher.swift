@@ -78,6 +78,22 @@ actor StoreKitWatcher {
             if case .verified(let t) = result, Int(t.purchaseDate.timeIntervalSince1970 * 1000) > mark { found.append(t) }
         }
         for t in found.sorted(by: { $0.purchaseDate < $1.purchaseDate }) { await record(t, fallback: nil) }
+        await trialRenewals()
+    }
+
+    // Trials whose auto-renew was turned off: each current free-trial entitlement's renewal info (willAutoRenew false).
+    private func trialRenewals() async {
+        for await result in Transaction.currentEntitlements {
+            guard case .verified(let t) = result, t.productType == .autoRenewable, StoreKitWatcher.transactionInfo(t).trial,
+                  let statuses = try? await product(t.productID)?.subscription?.status else { continue }
+            for s in statuses {
+                guard case .verified(let st) = s.transaction, st.originalID == t.originalID, case .verified(let r) = s.renewalInfo else { continue }
+                let at = Int(t.purchaseDate.timeIntervalSince1970 * 1000)
+                let id = t.productID
+                let renews = r.willAutoRenew
+                AnalyticsHub.shared.run { a in a.trialRenewal(product: id, at: at, willRenew: renews) }
+            }
+        }
     }
 
     func record(_ t: Transaction, fallback: Info?) async {

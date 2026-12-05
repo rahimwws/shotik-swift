@@ -10,6 +10,7 @@
     "ShotikAnalytics"
   ],
   "rules": [
+    "Never paste the key into a shell command line. Write APP_KEY to a gitignored file in the worktree (.shotik-env, add it to .gitignore) and read it from there ('. ./.shotik-env') in checks.",
     "Follow the repo's own conventions (AGENTS.md, CLAUDE.md, SwiftLint, file layout, naming) when placing code.",
     "Edit only the files a step names or detects. Never change signing, bundle ids, deployment targets or other build settings beyond what a step says.",
     "Replace {{VARS}} before writing. Keep edits minimal and idempotent: skip a step whose `done` check already passes.",
@@ -134,17 +135,17 @@
           "when": "project == xcodeproj",
           "file": "the .xcodeproj/project.pbxproj of appTarget",
           "url": "https://github.com/rahimwws/shotik-swift",
-          "from": "0.2.0",
+          "from": "0.3.0",
           "products": "{{PRODUCTS}}",
           "target": "{{detect.appTarget}}",
-          "how": "XCRemoteSwiftPackageReference (repositoryURL = https://github.com/rahimwws/shotik-swift, requirement { kind = upToNextMajorVersion; minimumVersion = 0.2.0; }) in the project's packageReferences, one XCSwiftPackageProductDependency per product (package = that reference) in the target's packageProductDependencies, and a PBXBuildFile with productRef in its Frameworks build phase. Same as Xcode's File → Add Package Dependencies… with the URL pasted in the search field.",
+          "how": "XCRemoteSwiftPackageReference (repositoryURL = https://github.com/rahimwws/shotik-swift, requirement { kind = upToNextMajorVersion; minimumVersion = 0.3.0; }) in the project's packageReferences, one XCSwiftPackageProductDependency per product (package = that reference) in the target's packageProductDependencies, and a PBXBuildFile with productRef in its Frameworks build phase. Same as Xcode's File → Add Package Dependencies… with the URL pasted in the search field.",
           "tool": {
             "name": "ios_project",
             "args": {
               "action": "add_swift_package",
               "project": "<the .xcodeproj of detect.appTarget>",
               "url": "https://github.com/rahimwws/shotik-swift",
-              "minimumVersion": "0.2.0",
+              "minimumVersion": "0.3.0",
               "products": "{{PRODUCTS}} split on commas",
               "target": "{{detect.appTarget}}",
               "replaceLocal": "when detect.legacy: [the Vendor/ShotikSDK path relative to the project]"
@@ -161,7 +162,7 @@
           ],
           "value": {
             "url": "https://github.com/rahimwws/shotik-swift",
-            "from": "0.2.0"
+            "from": "0.3.0"
           },
           "then": "add `- package: Shotik\\n  product: <each of PRODUCTS>` under targets.{{detect.appTarget}}.dependencies and run xcodegen"
         },
@@ -170,7 +171,7 @@
           "when": "project == tuist",
           "file": "Project.swift",
           "anchor": "packages: [",
-          "code": ".remote(url: \"https://github.com/rahimwws/shotik-swift\", requirement: .upToNextMajor(from: \"0.2.0\")),",
+          "code": ".remote(url: \"https://github.com/rahimwws/shotik-swift\", requirement: .upToNextMajor(from: \"0.3.0\")),",
           "then": "add .package(product: \"<each of PRODUCTS>\") to the app target's dependencies"
         },
         {
@@ -178,12 +179,12 @@
           "when": "project == swiftpm",
           "file": "Package.swift",
           "anchor": "dependencies: [",
-          "code": ".package(url: \"https://github.com/rahimwws/shotik-swift\", from: \"0.2.0\"),",
+          "code": ".package(url: \"https://github.com/rahimwws/shotik-swift\", from: \"0.3.0\"),",
           "then": "add .product(name: \"<each of PRODUCTS>\", package: \"shotik-swift\") to the app target"
         }
       ],
       "done": "grep -rqE 'rahimwws/shotik-swift' --include=project.pbxproj --include=project.yml --include=Project.swift --include=Package.swift .",
-      "note": "SwiftPM resolves the tagged 0.2.0 release from GitHub; commit Package.resolved so CI builds the same SDK.",
+      "note": "SwiftPM resolves the tagged 0.3.0 release from GitHub; commit Package.resolved so CI builds the same SDK.",
       "migrate": "When detect.legacy is true: remove the local Vendor/ShotikSDK reference (and its product dependencies) first, delete the Vendor/ShotikSDK folder, then add the remote package. Product names and imports stay the same."
     },
     {
@@ -393,6 +394,20 @@
       "note": "StoreKit 2 transactions are recorded automatically; the wrapper adds start and cancel. StoreKit 1 apps: nothing to edit, but tell the founder only done purchases from StoreKit 2's history are seen."
     },
     {
+      "id": "paywall",
+      "title": "Paywall events",
+      "when": "PRODUCTS contains ShotikAnalytics",
+      "edits": [
+        {
+          "op": "insert-after",
+          "anchor": "where the paywall becomes visible (its onAppear / viewDidAppear, or the present call of RevenueCatUI or a placement)",
+          "code": "ShotikAnalytics.paywall(\"<paywall id: the placement, offering or screen>\")",
+          "also": "add `import ShotikAnalytics`"
+        }
+      ],
+      "note": "A screen whose name contains 'paywall' is reported on its own. For an A/B test: ShotikAnalytics.paywall(\"<id>\", exp: \"<test id>\", arm: \"<variant>\") (RevenueCat Experiments: the experiment id and the offering the user got). Trial cancels come on their own from StoreKit 2's renewal info."
+    },
+    {
       "id": "masking",
       "title": "Mask sensitive views",
       "when": "PRODUCTS contains ShotikAnalytics and detect.sensitiveViews found",
@@ -493,7 +508,7 @@
     },
     {
       "id": "key",
-      "run": "curl -s -o /dev/null -w '%{http_code}' -X POST -H 'x-shotik-key: {{APP_KEY}}' -H 'content-type: application/json' -d '{}' {{SERVER_URL}}/support/v1/identify",
+      "run": ". ./.shotik-env && curl -s -o /dev/null -w '%{http_code}' -X POST -H \"x-shotik-key: $APP_KEY\" -H 'content-type: application/json' -d '{}' {{SERVER_URL}}/support/v1/identify",
       "expect": "400 (key known, empty body refused); 401 means a wrong key"
     },
     {

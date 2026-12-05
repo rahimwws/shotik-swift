@@ -158,6 +158,20 @@ public enum ShotikAnalytics {
         AnalyticsHub.shared.run { $0.purchase(product: product, status: status, price: price, currency: currency, store: store, trial: trial) }
     }
 
+    // A paywall shown: id is the paywall (a placement, an offering id or the screen); exp and arm name the A/B test and the
+    // variant (for RevenueCat Experiments, the offering the user got). Screens named like a paywall are reported on their own.
+    public static func paywall(_ id: String, exp: String? = nil, arm: String? = nil) {
+        AnalyticsHub.shared.run { $0.paywall(id, exp: exp, arm: arm) }
+    }
+
+    // The store sheet's outcome for one buy tap: priceString is the store's localized price as shown (at most 32 characters),
+    // code the error code on failed and notShown, storefront the store's country code (ISO 3166 alpha-2 or alpha-3).
+    public static func sheet(product: String, outcome: SheetOutcome, priceString: String? = nil, currency: String? = nil, code: String? = nil,
+                             storefront: String? = nil, store: String = "app_store")
+    {
+        AnalyticsHub.shared.run { $0.purchase(product: product, status: outcome.status, currency: currency, store: store, priceString: priceString, code: code, storefront: storefront) }
+    }
+
     public static func error(_ error: Error, fatal: Bool = false) {
         let name = String(describing: type(of: error))
         let message = String(describing: error)
@@ -202,13 +216,15 @@ public enum ShotikAnalytics {
     }
 
     #if canImport(StoreKit)
-    // Wraps Product.purchase(): records start, then done, cancel or fail. Purchases made without it are still captured
+    // Wraps Product.purchase(): records start and shown (the sheet), then done, cancel, pending or fail with the store's code. Purchases made without it are still captured
     // from StoreKit's transaction history.
     @available(iOS 15.0, macOS 12.0, *)
     @MainActor
     public static func purchase(product: Product, result: () async throws -> Product.PurchaseResult) async throws -> Product.PurchaseResult {
         let info = await StoreKitWatcher.info(product)
+        let sf = await Storefront.current?.countryCode
         purchase(product: product.id, status: .start, price: info.price, currency: info.currency)
+        sheet(product: product.id, outcome: .shown, priceString: product.displayPrice, currency: info.currency, storefront: sf)
         do {
             let r = try await result()
             switch r {
@@ -217,13 +233,13 @@ public enum ShotikAnalytics {
             case .userCancelled:
                 purchase(product: product.id, status: .cancel, price: info.price, currency: info.currency)
             case .pending:
-                break
+                sheet(product: product.id, outcome: .pending, priceString: product.displayPrice, currency: info.currency, storefront: sf)
             @unknown default:
                 break
             }
             return r
         } catch {
-            purchase(product: product.id, status: .fail, price: info.price, currency: info.currency)
+            sheet(product: product.id, outcome: .failed, priceString: product.displayPrice, currency: info.currency, code: String((error as NSError).code), storefront: sf)
             throw error
         }
     }

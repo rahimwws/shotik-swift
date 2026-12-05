@@ -205,7 +205,7 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertEqual(leave.name, "Onboarding")
         XCTAssertEqual(leave.props, ["dur": 1500, "depth": 0.46, "drag": 120, "stalls": 2, "maxStall": 1200])
         XCTAssertEqual(a.queue.filter { $0.type == .slow }.map(\.props), [["ms": 1200, "kind": "stall"]])
-        let screen = a.queue.last!
+        let screen = a.queue.last { $0.type == .screen }!
         XCTAssertEqual(screen.type, .screen)
         XCTAssertEqual(screen.props, ["from": "Onboarding"])
         XCTAssertEqual(screen.screen, "Paywall")
@@ -242,6 +242,19 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertEqual(p["stack"]?.array?.first?.string, "0 CoreFoundation __exceptionPreprocess + 164")
         XCTAssertEqual(p["stack"]?.array?.last?.string, "1 b.js:1")
         XCTAssertNotNil(store.get(StorageKey.analyticsQueue), "a fatal error persists at once")
+    }
+
+    func testSheetOutcomesMapToPurchaseStatuses() {
+        let a = make(consent: .pending)
+        a.purchase(product: "pro.annual", status: SheetOutcome.shown.status, currency: "USD", priceString: "$49.99", storefront: "USA")
+        a.purchase(product: "pro.annual", status: SheetOutcome.pending.status, priceString: "$49.99")
+        a.purchase(product: "pro.annual", status: SheetOutcome.failed.status, code: "3")
+        a.purchase(product: "pro.annual", status: SheetOutcome.notShown.status, code: "NO_PRODUCT")
+        let props = a.queue.suffix(4).map { JSON.object($0.props!).serialized() }
+        XCTAssertEqual(props[0], #"{"product":"pro.annual","status":"shown","currency":"USD","store":"app_store","ps":"$49.99","sf":"USA"}"#)
+        XCTAssertTrue(props[1].contains(#""status":"pending""#))
+        XCTAssertTrue(props[2].contains(#""status":"fail""#) && props[2].contains(#""code":"3""#))
+        XCTAssertTrue(props[3].contains(#""status":"not_shown""#) && props[3].contains(#""code":"NO_PRODUCT""#))
     }
 
     func testSnapshotsSampledOncePerScreenAndUploadedAfterEvents() {

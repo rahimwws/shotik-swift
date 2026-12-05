@@ -24,14 +24,15 @@ screens, taps, scroll depth, stalls, crashes and purchases, and draws wireframes
 **Swift package.** In your own `Package.swift`:
 
 ```swift
-dependencies: [.package(url: "https://github.com/rahimwws/shotik-swift", from: "0.2.0")],
+dependencies: [.package(url: "https://github.com/rahimwws/shotik-swift", from: "0.3.0")],
 targets: [.target(name: "App", dependencies: [
     .product(name: "ShotikSupportUI", package: "shotik-swift"),
     .product(name: "ShotikAnalytics", package: "shotik-swift"),
 ])]
 ```
 
-This repository is the Swift package only. Releases are bare semver tags (`0.2.0`).
+The package lives in the Shotik repo: its `Package.swift` sits at the repo root and builds `sdk/swift/Sources`.
+Releases are the repo's bare semver tags (`0.1.1`).
 
 | You link | You get |
 |---|---|
@@ -372,7 +373,7 @@ plain difference. It logs `[shotik-sample] configure_ms=…` and a `Shotik.confi
 ## Tests
 
 ```sh
-swift test
+cd sdk/swift && swift test
 ```
 
 The suite covers every conformance case in PROTOCOL.md §9 with a manual clock, a fake transport and fake sockets. That

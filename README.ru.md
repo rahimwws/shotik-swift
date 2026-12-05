@@ -26,14 +26,15 @@
 **Swift-пакет.** В вашем `Package.swift`:
 
 ```swift
-dependencies: [.package(url: "https://github.com/rahimwws/shotik-swift", from: "0.2.0")],
+dependencies: [.package(url: "https://github.com/rahimwws/shotik-swift", from: "0.3.0")],
 targets: [.target(name: "App", dependencies: [
     .product(name: "ShotikSupportUI", package: "shotik-swift"),
     .product(name: "ShotikAnalytics", package: "shotik-swift"),
 ])]
 ```
 
-Этот репозиторий — только Swift-пакет. Релизы — семвер-теги без префикса (`0.2.0`).
+Пакет живёт в репозитории Shotik: его `Package.swift` лежит в корне репозитория и собирает `sdk/swift/Sources`.
+Релизы — семвер-теги репозитория без префикса (`0.1.1`).
 
 | Подключаете | Получаете |
 |---|---|
@@ -373,7 +374,7 @@ ShotikAnalytics.optOut()   // .denied: очистить очередь и нич
 ## Тесты
 
 ```sh
-swift test
+cd sdk/swift && swift test
 ```
 
 Набор покрывает все случаи соответствия из PROTOCOL.md §9 с ручными часами, поддельной сетью и поддельными сокетами.

@@ -236,7 +236,7 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
     private let wifi: @Sendable () -> Bool
     private var snapped = Set<String>()
     private var timer: Cancellable?
-    private var saveTimer: Cancellable?
+    private var warnedStore = false
     private var sending = false
     // Bumped by forget(): an upload that was in flight then doesn't put its wireframes back.
     private var epoch = 0
@@ -286,8 +286,19 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
             sampled = (s["p"]?.int ?? 0) != 0
             userId = userId ?? s["u"]?.string
         }
-        if let q = storage.get(StorageKey.analyticsQueue).flatMap(JSON.parse)?.array {
-            queue = Array((q.compactMap(WireEvent.init(json:)) + queue).suffix(MAX_QUEUE))
+        if let raw = storage.get(StorageKey.analyticsQueue) {
+            if let q = JSON.parse(raw)?.array {
+                let events = q.compactMap(WireEvent.init(json:))
+                if events.count != q.count {
+                    let bad = q.filter { WireEvent(json: $0) == nil }
+                    storage.set(StorageKey.analyticsQueue + ".bad", JSON.array(Array(bad.prefix(200))).serialized())
+                    warnStore("events")
+                }
+                queue = Array((events + queue).suffix(MAX_QUEUE))
+            } else {
+                storage.set(StorageKey.analyticsQueue + ".bad", raw)
+                warnStore("queue")
+            }
         }
         if let c = storage.get(StorageKey.consent), c == "granted" || c == "denied" { consent = ShotikConsent(rawValue: c)! }
         if let m = storage.get(StorageKey.purchases).flatMap(JSON.parse)?.object { marks = m }
@@ -321,19 +332,22 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
     private func push(_ type: EventType, _ name: String? = nil, props: JSONObject? = nil, ts: Int? = nil, on: String? = nil) {
         if consent == .denied { return }
         seq += 1
-        queue.append(WireEvent(seq: seq, ts: ts ?? scheduler.now(), type: type, sessionId: sessionId, screen: on ?? screen, name: name, props: props))
+        queue.append(WireEvent(seq: seq, ts: ts ?? scheduler.now(), type: type, sessionId: sessionId, screen: on ?? screen, name: name, props: props, anon: anon, uid: userId))
         if queue.count > MAX_QUEUE { queue.removeFirst(queue.count - MAX_QUEUE) }
         if debug { print("[shotik]", type.rawValue, name ?? "", screen ?? "", props.map { JSON.object($0).serialized() } ?? "") }
         save()
         if queue.count >= BATCH { flush() }
     }
 
+    // Every change is written at once, so a kill never loses more than the event being tracked.
     private func save() {
-        guard saveTimer == nil else { return }
-        saveTimer = scheduler.after(1000) { [weak self] in
-            self?.saveTimer = nil
-            self?.persist()
-        }
+        persist()
+    }
+
+    private func warnStore(_ what: String) {
+        guard !warnedStore else { return }
+        warnedStore = true
+        print("[shotik] stored analytics \(what) could not be read; the unreadable part is kept")
     }
 
     // Writes state and queue now (background, fatal errors, and the debounced save).
@@ -374,7 +388,7 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
     public func sendTestEvent(_ done: (() -> Void)? = nil) {
         if consent == .denied { done?(); return }
         seq += 1
-        queue.append(WireEvent(seq: seq, ts: scheduler.now(), type: .custom, sessionId: sessionId.isEmpty ? "test_" + anon : sessionId, name: "shotik_test", test: true))
+        queue.append(WireEvent(seq: seq, ts: scheduler.now(), type: .custom, sessionId: sessionId.isEmpty ? "test_" + anon : sessionId, name: "shotik_test", test: true, anon: anon, uid: userId))
         save()
         flush(done)
     }
@@ -787,8 +801,6 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
         mirror()
         timer?.cancel()
         timer = nil
-        saveTimer?.cancel()
-        saveTimer = nil
         persist()
         flush(done)
     }
@@ -839,6 +851,7 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
         taps = []
         replay.clear()
         storage.remove(StorageKey.replay)
+        storage.remove(StorageKey.analyticsQueue + ".bad")
         persist()
     }
 
@@ -851,6 +864,12 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
         touch()
     }
 
+    // An event's identity: the one stamped when it was tracked, else the current one (a queue saved by an older version).
+    private func identityOf(_ e: WireEvent?) -> (anon: String, uid: String?) {
+        guard let e, let a = e.anon else { return (anon, userId) }
+        return (a, e.uid)
+    }
+
     public func flush(_ done: (() -> Void)? = nil) {
         settle(all: false)
         if sending || consent != .granted || scheduler.now() < holdUntil || (queue.isEmpty && snaps.isEmpty && replay.out.isEmpty) {
@@ -858,7 +877,13 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
             return
         }
         sending = true
-        let events = Array(queue.prefix(batchSize))
+        let head = identityOf(queue.first)
+        var events: [WireEvent] = []
+        for e in queue {
+            if events.count >= batchSize || identityOf(e).anon != head.anon { break }
+            events.append(e)
+        }
+        let who = (anon: head.anon, uid: events.last.map { identityOf($0).uid } ?? head.uid)
         let batchSnaps = Array(snaps.prefix(4))
         snaps.removeFirst(batchSnaps.count)
         let anonymousId = anon
@@ -875,7 +900,10 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
             }
             sending = false
             done?()
-            if queue.count >= batchSize && backoff == 0 { flush() }
+            if backoff == 0, let next = queue.first {
+                let w = identityOf(next)
+                if queue.count >= batchSize || w.anon != who.anon { flush() }
+            }
         }
         // Replay chunks (PROTOCOL.md 4.7), up to 8 requests per flush. 403: replay is off or over quota for this app, so
         // nothing more is captured or sent until the next launch. Wi-Fi only: held while off Wi-Fi.
@@ -902,7 +930,7 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
             }
         }
         guard !events.isEmpty else { return sendSnaps(0) }
-        let body = pack(Batch(anonymousId: anonymousId, userId: userId, firstSeen: firstSeen, device: device(), events: events)).data
+        let body = pack(Batch(anonymousId: who.anon, userId: who.uid, firstSeen: firstSeen, device: device(), sentAt: scheduler.now(), events: events)).data
         post("/analytics/v1/events", body, headers) { [self] status in
             if status == 413 && events.count > 1 {
                 batchSize = max(1, events.count / 2)
@@ -939,9 +967,7 @@ public final class Analytics: ErasableAnalytics, @unchecked Sendable {
         active = false
         mirror()
         timer?.cancel()
-        saveTimer?.cancel()
         timer = nil
-        saveTimer = nil
         persist()
     }
 

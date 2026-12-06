@@ -22,6 +22,41 @@ final class AnalyticsTests: XCTestCase {
         net.requests.filter { $0.url.path == "/analytics/v1/events" }.compactMap { $0.json.flatMap(unpack) }
     }
 
+    func storedEvent(_ name: String) -> JSON {
+        JSON.object(["seq": .int(1), "ts": .int(clock.now() - 5000), "type": .string("custom"), "name": .string(name), "sessionId": .string("s_old")])
+    }
+
+    func testEveryTrackedEventIsInTheStoredQueueAtOnce() {
+        let a = make()
+        a.track("x")
+        let stored = store.get(StorageKey.analyticsQueue) ?? ""
+        XCTAssertTrue(stored.contains("\"x\""), "written with the event, not a second later")
+    }
+
+    func testAStoredStateThatCannotBeReadDoesNotDropTheStoredQueue() {
+        store.set(StorageKey.analyticsState, "not json{")
+        store.set(StorageKey.analyticsQueue, JSON.array([storedEvent("old")]).serialized())
+        let a = make()
+        a.track("new")
+        XCTAssertTrue((store.get(StorageKey.analyticsQueue) ?? "").contains("\"old\""))
+    }
+
+    func testStoredEventsThatCannotBeReadAreKeptUnderABackupKeyAndTheOthersRestored() {
+        store.set(StorageKey.analyticsQueue, JSON.array([storedEvent("one"), .string("garbage"), .int(7), storedEvent("two")]).serialized())
+        let a = make()
+        let stored = store.get(StorageKey.analyticsQueue) ?? ""
+        XCTAssertTrue(stored.contains("\"one\"") && stored.contains("\"two\""))
+        XCTAssertEqual(store.get(StorageKey.analyticsQueue + ".bad"), JSON.array([.string("garbage"), .int(7)]).serialized())
+        a.forget { _ in }
+        XCTAssertNil(store.get(StorageKey.analyticsQueue + ".bad"), "delete my data wipes the kept part too")
+    }
+
+    func testAStoredQueueThatIsNotJSONIsKeptAsItWasUnderTheBackupKey() {
+        store.set(StorageKey.analyticsQueue, "[{\"seq\":")
+        _ = make()
+        XCTAssertEqual(store.get(StorageKey.analyticsQueue + ".bad"), "[{\"seq\":")
+    }
+
     func testFirstSessionThenTimeoutStartsNewSessionAtSeqOne() {
         let a = make(consent: .pending)
         XCTAssertEqual(a.queue.first?.type, .session)
@@ -59,6 +94,7 @@ final class AnalyticsTests: XCTestCase {
         let rage = a.queue.filter { $0.type == .rage }
         XCTAssertEqual(rage.count, 1)
         XCTAssertEqual(rage[0].props, ["el": "Button#buy", "label": "Buy", "n": 3, "x": 110, "y": 200])
+        store = MemoryStorage()
         let b = make(consent: .pending)
         for i in 0..<3 {
             b.tap(Tap(el: "View", x: 10, y: 10 + Double(i) * 50, nx: 1, ny: 1))
@@ -304,6 +340,48 @@ final class AnalyticsTests: XCTestCase {
         XCTAssertNil(a.ids.userId)
         XCTAssertEqual(store.get(StorageKey.anon), a.ids.anonymousId)
         XCTAssertEqual(a.queue.last?.type, .session)
+    }
+
+    func testEventsQueuedOfflineBeforeALogoutKeepTheirOwnUserAndAnonymousId() {
+        net.handler = { _ in networkDown }
+        let a = make()
+        a.identify("user-A")
+        a.track("o1")
+        let anonA = a.ids.anonymousId
+        a.reset()
+        net.drain()
+        a.identify("user-B")
+        a.track("o3")
+        let anonB = a.ids.anonymousId
+        XCTAssertNotEqual(anonA, anonB)
+        net.handler = { _ in ok(["accepted": 1]) }
+        a.flush()
+        net.drain()
+        XCTAssertEqual(a.pending, 0)
+        let ok = batches().filter { $0.events.contains { $0.name == "o1" || $0.name == "o3" } }
+        let one = ok.filter { $0.events.contains { $0.name == "o1" } }
+        let three = ok.filter { $0.events.contains { $0.name == "o3" } }
+        XCTAssertEqual(one.map { $0.anonymousId + "|" + ($0.userId ?? "-") }.last, anonA + "|user-A")
+        XCTAssertEqual(three.map { $0.anonymousId + "|" + ($0.userId ?? "-") }.last, anonB + "|user-B")
+        XCTAssertFalse(ok.contains { b in b.events.contains { $0.name == "o1" } && b.events.contains { $0.name == "o3" } })
+    }
+
+    func testEveryBatchCarriesTheSenderClockAndARetryRebuildsIt() {
+        net.handler = { _ in networkDown }
+        let a = make()
+        a.track("x")
+        let first = clock.t
+        a.flush()
+        net.drain()
+        net.handler = { _ in ok(["accepted": 1]) }
+        clock.advance(7 * 60_000)
+        a.flush()
+        net.drain()
+        let sent = net.requests.compactMap { $0.json?["s"]?.int }
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent.first, first)
+        XCTAssertGreaterThan(sent.last ?? 0, first, "the retry carries the clock of its own attempt")
+        XCTAssertEqual(a.pending, 0)
     }
 
     func press(_ x: Double = 100, _ y: Double = 100, id: String = "b", dead: Bool = false, input: Bool = false) -> Tap {

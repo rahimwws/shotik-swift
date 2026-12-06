@@ -6,7 +6,7 @@ import Foundation
 
 // Sent as sdk: "swift/<version>" in the analytics device context. Releases are git tags; keep it equal to the release in
 // sdk/swift/README.md (a unit test checks it).
-public let SDK_VERSION = "0.3.1"
+public let SDK_VERSION = "0.3.2"
 
 public enum ShotikConsent: String, Sendable {
     case granted, denied, pending

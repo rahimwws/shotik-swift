@@ -91,8 +91,14 @@ public struct WireEvent: Sendable, Equatable {
     public var props: JSONObject?
     // A connection check (kind 'test', a trailing 1 in the packed row): the server shows it and never counts it.
     public var test: Bool
+    // Who the event belongs to, stamped when it is tracked (nil anon: a queue saved by an older version, sent under the
+    // current identity). A batch carries one identity, so the queue is sent one identity at a time.
+    public var anon: String?
+    public var uid: String?
 
-    public init(seq: Int, ts: Int, type: EventType, sessionId: String, screen: String? = nil, name: String? = nil, props: JSONObject? = nil, test: Bool = false) {
+    public init(seq: Int, ts: Int, type: EventType, sessionId: String, screen: String? = nil, name: String? = nil, props: JSONObject? = nil, test: Bool = false, anon: String? = nil, uid: String? = nil) {
+        self.anon = anon
+        self.uid = uid
         self.seq = seq
         self.ts = ts
         self.type = type
@@ -110,13 +116,18 @@ public struct WireEvent: Sendable, Equatable {
         if let name { o["name"] = .string(name) }
         if let props { o["props"] = .object(props) }
         if test { o["kind"] = .string("test") }
+        if let anon {
+            o["a"] = .string(anon)
+            if let uid { o["u"] = .string(uid) }
+        }
         return .object(o)
     }
 
     public init?(json: JSON) {
         guard let seq = json["seq"]?.int, let ts = json["ts"]?.int else { return nil }
         self.init(seq: seq, ts: ts, type: EventType(rawValue: json["type"]?.string ?? "") ?? .custom, sessionId: json["sessionId"]?.string ?? "",
-                  screen: json["screen"]?.string, name: json["name"]?.string, props: json["props"]?.object, test: json["kind"]?.string == "test")
+                  screen: json["screen"]?.string, name: json["name"]?.string, props: json["props"]?.object, test: json["kind"]?.string == "test",
+                  anon: json["a"]?.string, uid: json["a"]?.string == nil ? nil : json["u"]?.string)
     }
 }
 
@@ -125,9 +136,12 @@ public struct Batch: Sendable, Equatable {
     public var userId: String?
     public var firstSeen: Int?
     public var device: DeviceContext?
+    // The sender's clock (ms since epoch) when this request was built; the server corrects timestamps by its distance from its own.
+    public var sentAt: Int?
     public var events: [WireEvent]
 
-    public init(anonymousId: String, userId: String? = nil, firstSeen: Int? = nil, device: DeviceContext? = nil, events: [WireEvent]) {
+    public init(anonymousId: String, userId: String? = nil, firstSeen: Int? = nil, device: DeviceContext? = nil, sentAt: Int? = nil, events: [WireEvent]) {
+        self.sentAt = sentAt
         self.anonymousId = anonymousId
         self.userId = userId
         self.firstSeen = firstSeen
@@ -175,6 +189,7 @@ public func pack(_ b: Batch) -> JSON {
     if let f = b.firstSeen { out["f"] = .int(f) }
     if let c = b.device { out["c"] = c.json }
     out["t0"] = .int(t0)
+    if let s = b.sentAt { out["s"] = .int(s) }
     out["d"] = .array(d)
     out["e"] = .array(e)
     return .object(out)

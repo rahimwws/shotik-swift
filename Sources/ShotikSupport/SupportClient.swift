@@ -659,8 +659,8 @@ public final class SupportClient: @unchecked Sendable {
 
     public var pendingCount: Int { outbox.count }
 
-    // Deliver queued messages in order. Network errors, 5xx and 429 keep them queued as waiting with backoff; another 4xx
-    // fails the message.
+    // Deliver queued messages in order. Network errors, 5xx and 408 / 429 keep them queued as waiting with backoff; a 501 or another 4xx
+    // fails that one message and the rest go on.
     public func flush() {
         guard !flushing else { return }
         flushing = true
@@ -689,7 +689,7 @@ public final class SupportClient: @unchecked Sendable {
                 identify()
                 return
             }
-            if e.status >= 400 && e.status < 500 && e.status != 429 {
+            if e.status == 501 || (e.status >= 400 && e.status < 500 && e.status != 408 && e.status != 429) {
                 if let at = outbox.firstIndex(where: { $0.localId == item.localId }) { outbox.remove(at: at) }
                 persistQueue()
                 markPending(item, .failed)

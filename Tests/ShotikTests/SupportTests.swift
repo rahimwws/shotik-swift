@@ -293,6 +293,36 @@ final class SupportTests: XCTestCase {
         XCTAssertTrue(c.state.conversations.contains { $0.id.hasPrefix("sc_") && $0.id != "sc_x" })
     }
 
+    func testNotImplementedFailsOnlyThatMessageAndTheTextsBehindItGoOutInOrder() {
+        let c = make()
+        live(c)
+        server.conversations["sc_x"] = ["id": "sc_x", "status": "open", "lastMessageAt": 0, "createdAt": 0]
+        server.conversations["sc_y"] = ["id": "sc_y", "status": "open", "lastMessageAt": 0, "createdAt": 0]
+        server.forced["/support/v1/conversations/sc_x/messages"] = 501
+        let shot = c.send("shot", conversationId: "sc_x")!
+        let a = c.send("text A", conversationId: "sc_y")!
+        let b = c.send("text B", conversationId: "sc_y")!
+        settle()
+        XCTAssertEqual(c.state.messages["sc_x"]?.first { $0.localId == shot.localId }?.pending, .failed, "the 501 item shows failed")
+        XCTAssertEqual(c.pendingCount, 0, "and is out of the queue")
+        XCTAssertEqual(c.state.messages["sc_y"]?.map(\.body), ["text A", "text B"], "the texts behind it went out in order")
+        XCTAssertEqual(c.state.messages["sc_y"]?.compactMap(\.pending), [])
+        XCTAssertEqual(server.messages["sc_y"]?.count, 2)
+        XCTAssertEqual(a.conversationId, "sc_y")
+        XCTAssertEqual(b.conversationId, "sc_y")
+    }
+
+    func testRequestTimeoutKeepsTheMessageWaiting() {
+        let c = make()
+        live(c)
+        server.conversations["sc_x"] = ["id": "sc_x", "status": "open", "lastMessageAt": 0, "createdAt": 0]
+        server.forced["/support/v1/conversations/sc_x/messages"] = 408
+        let m = c.send("slow", conversationId: "sc_x")!
+        settle()
+        XCTAssertEqual(c.state.messages["sc_x"]?.first { $0.localId == m.localId }?.pending, .waiting)
+        XCTAssertEqual(c.pendingCount, 1)
+    }
+
     func testUnauthorizedOnSendIdentifiesAgainThenDelivers() {
         let c = make()
         live(c)

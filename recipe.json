@@ -135,17 +135,17 @@
           "when": "project == xcodeproj",
           "file": "the .xcodeproj/project.pbxproj of appTarget",
           "url": "https://github.com/rahimwws/shotik-swift",
-          "from": "0.3.0",
+          "from": "0.3.2",
           "products": "{{PRODUCTS}}",
           "target": "{{detect.appTarget}}",
-          "how": "XCRemoteSwiftPackageReference (repositoryURL = https://github.com/rahimwws/shotik-swift, requirement { kind = upToNextMajorVersion; minimumVersion = 0.3.0; }) in the project's packageReferences, one XCSwiftPackageProductDependency per product (package = that reference) in the target's packageProductDependencies, and a PBXBuildFile with productRef in its Frameworks build phase. Same as Xcode's File → Add Package Dependencies… with the URL pasted in the search field.",
+          "how": "XCRemoteSwiftPackageReference (repositoryURL = https://github.com/rahimwws/shotik-swift, requirement { kind = upToNextMajorVersion; minimumVersion = 0.3.2; }) in the project's packageReferences, one XCSwiftPackageProductDependency per product (package = that reference) in the target's packageProductDependencies, and a PBXBuildFile with productRef in its Frameworks build phase. Same as Xcode's File → Add Package Dependencies… with the URL pasted in the search field.",
           "tool": {
             "name": "ios_project",
             "args": {
               "action": "add_swift_package",
               "project": "<the .xcodeproj of detect.appTarget>",
               "url": "https://github.com/rahimwws/shotik-swift",
-              "minimumVersion": "0.3.0",
+              "minimumVersion": "0.3.2",
               "products": "{{PRODUCTS}} split on commas",
               "target": "{{detect.appTarget}}",
               "replaceLocal": "when detect.legacy: [the Vendor/ShotikSDK path relative to the project]"
@@ -162,7 +162,7 @@
           ],
           "value": {
             "url": "https://github.com/rahimwws/shotik-swift",
-            "from": "0.3.0"
+            "from": "0.3.2"
           },
           "then": "add `- package: Shotik\\n  product: <each of PRODUCTS>` under targets.{{detect.appTarget}}.dependencies and run xcodegen"
         },
@@ -171,7 +171,7 @@
           "when": "project == tuist",
           "file": "Project.swift",
           "anchor": "packages: [",
-          "code": ".remote(url: \"https://github.com/rahimwws/shotik-swift\", requirement: .upToNextMajor(from: \"0.3.0\")),",
+          "code": ".remote(url: \"https://github.com/rahimwws/shotik-swift\", requirement: .upToNextMajor(from: \"0.3.2\")),",
           "then": "add .package(product: \"<each of PRODUCTS>\") to the app target's dependencies"
         },
         {
@@ -179,12 +179,12 @@
           "when": "project == swiftpm",
           "file": "Package.swift",
           "anchor": "dependencies: [",
-          "code": ".package(url: \"https://github.com/rahimwws/shotik-swift\", from: \"0.3.0\"),",
+          "code": ".package(url: \"https://github.com/rahimwws/shotik-swift\", from: \"0.3.2\"),",
           "then": "add .product(name: \"<each of PRODUCTS>\", package: \"shotik-swift\") to the app target"
         }
       ],
       "done": "grep -rqE 'rahimwws/shotik-swift' --include=project.pbxproj --include=project.yml --include=Project.swift --include=Package.swift .",
-      "note": "SwiftPM resolves the tagged 0.3.0 release from GitHub; commit Package.resolved so CI builds the same SDK.",
+      "note": "SwiftPM resolves the tagged 0.3.2 release from GitHub; commit Package.resolved so CI builds the same SDK.",
       "migrate": "When detect.legacy is true: remove the local Vendor/ShotikSDK reference (and its product dependencies) first, delete the Vendor/ShotikSDK folder, then add the remote package. Product names and imports stay the same."
     },
     {

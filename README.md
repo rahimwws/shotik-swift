@@ -24,7 +24,7 @@ screens, taps, scroll depth, stalls, crashes and purchases, and draws wireframes
 **Swift package.** In your own `Package.swift`:
 
 ```swift
-dependencies: [.package(url: "https://github.com/rahimwws/shotik-swift", from: "0.3.1")],
+dependencies: [.package(url: "https://github.com/rahimwws/shotik-swift", from: "0.3.2")],
 targets: [.target(name: "App", dependencies: [
     .product(name: "ShotikSupportUI", package: "shotik-swift"),
     .product(name: "ShotikAnalytics", package: "shotik-swift"),
@@ -53,7 +53,7 @@ import SwiftUI
 @main
 struct MyApp: App {
     init() {
-        Shotik.configure(appKey: "spk_…", serverUrl: "https://support.example.com")
+        Shotik.configure(appKey: "spk_…")
     }
 
     var body: some Scene {
